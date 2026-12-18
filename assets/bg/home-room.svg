@@ -1,0 +1,48 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1280" width="1024" height="1280"
+     preserveAspectRatio="xMidYMid slice" aria-label="暖阳小屋（占位背景）">
+  <!--
+    占位背景：复刻改造前 .cat-card 的渐变观感，用于验证「背景资源独立化」链路。
+    换正式美术时保持 1024×1280、四边 6% 安全边距、地面线落在 y≈78% 即可。
+  -->
+  <defs>
+    <linearGradient id="bgRoom" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#FFF4E3"/>
+      <stop offset="1" stop-color="#FFEBD5"/>
+    </linearGradient>
+
+    <radialGradient id="bgTopLight" cx="0.78" cy="0.12" r="0.42">
+      <stop offset="0" stop-color="#FFF9EE"/>
+      <stop offset="0.7" stop-color="#FFF9EE" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFF9EE" stop-opacity="0"/>
+    </radialGradient>
+
+    <radialGradient id="bgHalo" cx="0.5" cy="0.42" r="0.5">
+      <stop offset="0" stop-color="#FFFFFF" stop-opacity="0.62"/>
+      <stop offset="0.64" stop-color="#FFFFFF" stop-opacity="0"/>
+      <stop offset="1" stop-color="#FFFFFF" stop-opacity="0"/>
+    </radialGradient>
+
+    <linearGradient id="bgFloor" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#F7D9B4" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#F3C795" stop-opacity="0.08"/>
+    </linearGradient>
+  </defs>
+
+  <!-- 墙面：独立一层，铺满画布 -->
+  <rect width="1024" height="1280" fill="url(#bgRoom)"/>
+  <rect width="1024" height="1280" fill="url(#bgTopLight)"/>
+
+  <!-- 墙面上的柔和光斑 -->
+  <ellipse cx="512" cy="520" rx="430" ry="540" fill="url(#bgHalo)"/>
+
+  <!-- 地面：一条水平分割，让猫立绘有落脚点 -->
+  <rect x="0" y="998" width="1024" height="282" fill="url(#bgFloor)"/>
+  <path d="M0 998h1024" stroke="#EFD0A8" stroke-opacity="0.5" stroke-width="3"/>
+
+  <!-- 左下角柔光（对应原 .cat-card::after） -->
+  <circle cx="-40" cy="1290" r="430" fill="#FFFFFF" fill-opacity="0.26"/>
+
+  <!-- 右上角小光点，暗示窗光 -->
+  <circle cx="836" cy="196" r="86" fill="#FFFBEF" fill-opacity="0.55"/>
+  <circle cx="836" cy="196" r="120" fill="#FFFBEF" fill-opacity="0.16"/>
+</svg>

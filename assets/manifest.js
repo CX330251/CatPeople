@@ -9,7 +9,7 @@
  * 将来替换成设计稿时保持同名同尺寸即可，fallback 用于文件缺失时兜底。
  */
 window.ArtManifest = {
-  version: 1,
+  version: 2,
   base: 'assets/',
 
   /* ---------------- UI 图标 32×32 ---------------- */
@@ -86,11 +86,28 @@ window.ArtManifest = {
 
   /* ---------------- 装饰 256×256 ---------------- */
   decor: {
+    b01: { file: 'bg/home-room.svg', w: 1024, h: 1280, fallback: 'bed' },
     d01: { file: 'decor/d01.svg', w: 256, h: 256, fallback: 'scratcher' },
     d02: { file: 'decor/d02.svg', w: 256, h: 256, fallback: 'bed' },
     d03: { file: 'decor/d03.svg', w: 256, h: 256, fallback: 'yarn' },
     d04: { file: 'decor/d04.svg', w: 256, h: 256, fallback: 'toyBall' },
     d05: { file: 'decor/d05.svg', w: 256, h: 256, fallback: 'fish' },
     d06: { file: 'decor/d06.svg', w: 256, h: 256, fallback: 'fish' }
+  },
+
+  /* ---------------- 猫咪房间背景 ---------------- */
+  /* 规格：4:5 竖版（猫卡实际渲染约 340×420），导出 1024×1280，
+     四边留 6% 安全边距；地面线落在 y≈78%，猫脚在此处。
+     背景不参与摆件定位，floor/wall/toy 三个凹槽仍按百分比叠在图上。 */
+  backgrounds: {
+    home: {
+      name: '暖阳小屋',
+      file: 'bg/home-room.svg',
+      w: 1024, h: 1280,
+      fit: 'cover',
+      // 压在背景上的柔和蒙层强度，0~1，保证前景文字与猫立绘可读
+      overlay: 0.16,
+      fallback: { type: 'css', key: 'home' }
+    }
   }
 };

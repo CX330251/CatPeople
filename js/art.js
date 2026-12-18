@@ -27,6 +27,12 @@
     return manifest;
   }
 
+  /** manifest 版本号：既是缓存破除参数，也是资源变化的信号 */
+  function manifestVersion() {
+    const n = Number(readManifest().version);
+    return Number.isFinite(n) ? n : 0;
+  }
+
   function section(name) {
     const m = readManifest();
     return (m && m[name]) || {};
@@ -62,7 +68,7 @@
     const fallback = row && row.fallback ? row.fallback : name;
 
     if (row && row.file) {
-      const src = url(row.file, row.v || readManifest().v);
+      const src = url(row.file, row.v || manifestVersion());
       status[name] = 'ok';
       return '<img' + attr + ' src="' + src + '" alt="" aria-hidden="true"' +
         ' data-fallback="' + escapeAttr(fallback) + '"' +
@@ -84,6 +90,17 @@
   function handleError(img) {
     if (!img || img.dataset.fallbackDone) return;
     img.dataset.fallbackDone = '1';
+
+    // 背景图没有内联兜底：直接移除，让容器（.cat-card）的 CSS 渐变顶上来。
+    // 否则会走进通用分支，把整张猫卡盖成一个问号占位方块。
+    if (img.hasAttribute('data-bg')) {
+      status['bg' + (img.getAttribute('data-bg') || '')] = 'fallback';
+      const holder = img.parentNode;
+      if (holder && holder.removeChild) holder.removeChild(img);
+      if (holder && holder.classList) holder.classList.remove('has-art');
+      return;
+    }
+
     const key = img.getAttribute('data-fallback');
     const svg = inlineSvg(key);
     if (!svg) {
@@ -139,7 +156,7 @@
     const file = expressionFile(catID, expr || 'idle');
 
     if (row && file) {
-      const src = url((row.dir || '') + file, row.v || readManifest().v);
+      const src = url((row.dir || '') + file, row.v || manifestVersion());
       const anchor = row.anchor || 'center';
       status['cat' + catID] = 'ok';
       return '<img class="' + className + ' cat-img" src="' + src + '" alt=""' +
@@ -179,7 +196,7 @@
     const attr = cls ? ' class="' + cls + '"' : '';
     const fallback = row && row.fallback ? row.fallback : 'toyBall';
     if (row && row.file) {
-      const src = url(row.file, row.v || readManifest().v);
+      const src = url(row.file, row.v || manifestVersion());
       status['decor' + decorID] = 'ok';
       return '<img' + attr + ' src="' + src + '" alt="" aria-hidden="true"' +
         ' data-fallback="' + escapeAttr(fallback) + '" onerror="Art.handleError(this)">';
@@ -187,6 +204,60 @@
     const svg = inlineSvg(fallback);
     status['decor' + decorID] = svg ? 'fallback' : 'missing';
     return svg ? svg.replace('<svg', '<svg' + attr) : placeholderSVG(attr);
+  }
+
+  /* ------------------------------ 房间背景 ------------------------------ */
+
+  function bgRow(key) {
+    const row = section('backgrounds')[key];
+    return row || null;
+  }
+
+  /**
+   * 背景层的完整 HTML。
+   * 有文件时用 <img>（object-fit 由 CSS 控制），加载失败由 handleError 打上
+   * fallbackDone 标记，app.js 据此显示 CSS 渐变兜底；manifest 无记录时返回空串，
+   * 由 .cat-card 自带的渐变背景顶上，永不白屏。
+   *
+   * @param {string} key    背景 key（如 'home'）
+   * @param {object} [opts] { cls, overlay }
+   * @returns {string} 可直接塞进容器 innerHTML 的片段
+   */
+  function bgHTML(key, opts) {
+    const row = bgRow(key);
+    if (!row || !row.file) {
+      if (key) warn('背景缺失：' + key);
+      return '';
+    }
+
+    const o = opts || {};
+    const className = o.cls || 'cat-bg-img';
+    const src = url(row.file, row.v || manifestVersion());
+    const fit = row.fit || 'cover';
+    const overlay = Number.isFinite(Number(o.overlay)) ? Number(o.overlay) : Number(row.overlay);
+    const overlayAttr = Number.isFinite(overlay) && overlay > 0
+      ? ' data-overlay="' + Math.max(0, Math.min(1, overlay)) + '"'
+      : '';
+
+    status['bg' + key] = 'ok';
+    return '<img class="' + className + '" src="' + src + '" alt="" aria-hidden="true"' +
+      ' style="object-fit:' + escapeAttr(fit) + '"' +
+      overlayAttr +
+      ' data-bg="' + escapeAttr(key) + '"' +
+      ' onerror="Art.handleError(this)">';
+  }
+
+  /** 背景文件 URL；没有资源或未加载成功时返回空串，调用方回落到 CSS 渐变 */
+  function bgURL(key) {
+    const row = bgRow(key);
+    if (!row || !row.file) return '';
+    return url(row.file, row.v || manifestVersion());
+  }
+
+  function bgOverlay(key) {
+    const row = bgRow(key);
+    const n = row ? Number(row.overlay) : 0;
+    return Number.isFinite(n) ? Math.max(0, Math.min(1, n)) : 0;
   }
 
   /** 预热：让 <img> 提前进缓存，切换猫时不白闪 */
@@ -200,8 +271,19 @@
         const file = row.expressions ? row.expressions[key] : row.base;
         if (!file) return;
         const img = new global.Image();
-        img.src = url((row.dir || '') + file, row.v || readManifest().v);
+        img.src = url((row.dir || '') + file, row.v || manifestVersion());
       });
+    });
+  }
+
+  /** 预热背景图，避免首次进主页时闪一下 */
+  function preloadBackgrounds(keys) {
+    if (!global.Image) return;
+    (keys || []).forEach(function (key) {
+      const file = bgURL(key);
+      if (!file) return;
+      const img = new global.Image();
+      img.src = file;
     });
   }
 
@@ -227,9 +309,13 @@
     catIconHTML: catIconHTML,
     catIconKey: catIconKey,
     decorHTML: decorHTML,
+    bgHTML: bgHTML,
+    bgURL: bgURL,
+    bgOverlay: bgOverlay,
     handleError: handleError,
     placeholderSVG: placeholderSVG,
     preload: preload,
+    preloadBackgrounds: preloadBackgrounds,
     missing: missing,
     report: report
   };

@@ -412,6 +412,7 @@
     actions: actions,
     actionById: actionById,
     catById: catById,
+    nameOf: nameOf,
     itemById: itemById,
     petOf: petOf,
     maxOf: maxOf,

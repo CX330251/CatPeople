@@ -22,6 +22,13 @@
       TILT_NEW_FACTOR: 0.35,
       ORDERS_VISIBLE: 3,
 
+      // 棋子配色：按棋子 uid 派生，同词条的中英文不再同色
+      TILE_PALETTE: 8,
+
+      /* ---------------- 商店 / 背包 ---------------- */
+      SHOP_MAX_QTY: 99,      // 单次购买上限
+      INVENTORY_MAX: 9999,   // 背包单种物品堆叠上限
+
       /* ---------------- 养成 / 交互 ---------------- */
       STAT_MAX: { satiety: 100, mood: 100, health: 100 },
 
@@ -59,7 +66,11 @@
 
       ACT_COOLDOWN_MS: { pet: 30000, brush: 60000 },
       PLAY_COST_STAMINA: 0,
-      DECOR_SLOTS: ['floor', 'wall', 'toy']
+      // 凹槽顺序即装饰页的分组顺序；bg 是猫咪房间背景
+      DECOR_SLOTS: ['bg', 'floor', 'wall', 'toy'],
+      // 背景图层做成画面上固定的一层，不参与装饰摆件定位
+      BACKGROUND_SLOT: 'bg',
+      BACKGROUND_DEFAULT: 'home'
     },
 
     wordlist: [
@@ -118,9 +129,13 @@
 
     /**
      * 装饰表：猫舍「小猫装饰」tab 出售，用爱心购买。
-     * slot: floor / wall / toy，同凹槽同时只能装备 1 件。
+     * slot: bg / floor / wall / toy，同凹槽同时只能装备 1 件。
+     * bg 是猫咪房间背景，独立成一层铺满猫卡，不参与摆件定位；未装备时用内置 CSS 渐变兜底。
+     * artKey 指向 assets/manifest.js 的 backgrounds 段，缺省等于 decorID。
      */
     decor_items: [
+      { decorID: 'b01', name: '暖阳小屋', price: 120, icon: 'bed', slot: 'bg', artKey: 'home',
+        effects: [], desc: '猫咪房间背景，铺满猫卡' },
       { decorID: 'd01', name: '猫抓板', price: 60, icon: 'scratcher', slot: 'floor',
         effects: [{ stat: 'moodMax', add: 10 }], desc: '心情上限 +10' },
       { decorID: 'd02', name: '猫窝', price: 120, icon: 'bed', slot: 'floor',

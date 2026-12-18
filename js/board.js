@@ -126,9 +126,36 @@
     return index;
   }
 
+  /**
+   * 棋子配色槽位（0 … paletteSize-1）。
+   * 按棋子 uid 派生，而不是按词条：同一词条的中英文棋子 uid 不同，
+   * 因此两者不会同色，玩家无法靠颜色配对。
+   *
+   * uid 由 nextUid('p') 生成形如 p_1a、p_1b，属于很短的连号字符串，
+   * 直接用 FNV 取模会塌成少数几个桶（实测只落 4 个），所以最后再做一次
+   * 32 位雪崩混合（Murmur 风格的移位 + 乘法），把低位打散开。
+   * 整个过程是确定性的：同一 uid 永远得到同一槽位，读档 / 重绘都不跳色。
+   */
+  function paletteIndex(uid, paletteSize) {
+    const size = Math.max(1, Math.floor(Number(paletteSize)) || 8);
+    const seed = uid == null ? '' : String(uid);
+
+    let hash = 2166136261;
+    for (let i = 0; i < seed.length; i++) {
+      hash ^= seed.charCodeAt(i);
+      hash = (hash * 16777619) >>> 0;
+    }
+    hash ^= hash >>> 16;
+    hash = (hash * 0x7feb352d) >>> 0;
+    hash ^= hash >>> 15;
+    hash = (hash * 0x846ca68b) >>> 0;
+    hash ^= hash >>> 16;
+
+    return (hash >>> 0) % size;
+  }
+
   /** 两枚棋子是否为同一词条的中英文配对 */
-  function canMerge(state, a, b) {
-    if (a == null || b == null || a === b) return false;
+  function canMerge(state, a, b) {    if (a == null || b == null || a === b) return false;
     const left = state.board[a];
     const right = state.board[b];
     if (!left || !right) return false;
@@ -153,6 +180,7 @@
     spawn: spawn,
     canMerge: canMerge,
     merge: merge,
+    paletteIndex: paletteIndex,
     wordById: wordById
   };
 })(window);

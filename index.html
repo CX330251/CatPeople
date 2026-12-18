@@ -78,13 +78,31 @@
 
         <section class="home-main">
           <div class="cat-card">
+            <div class="cat-bg" id="cat-bg" aria-hidden="true"></div>
             <div class="cat-bubble">喵~ 今天也要努力打工哦</div>
             <div class="cat-figure" id="cat-figure" data-cat-art="001"></div>
             <div class="cat-meta">
               <strong id="cat-name">小橘</strong>
               <span id="cat-sub">橘猫 · 店长</span>
             </div>
+            <button type="button" class="cat-switch-btn hidden" id="btn-switch-cat"
+              aria-label="切换小猫" aria-expanded="false" aria-controls="cat-picker">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M4 8h11a4 4 0 0 1 0 8h-1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M7.4 5.2 4 8l3.4 2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M20 16H9a4 4 0 0 1 0-8h1" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+                <path d="M16.6 18.8 20 16l-3.4-2.8" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"/>
+              </svg>
+            </button>
             <div class="decor-stage" id="decor-stage" aria-hidden="true"></div>
+          </div>
+
+          <div class="cat-picker hidden" id="cat-picker">
+            <div class="cat-picker-head">
+              <span>切换小猫</span>
+              <button type="button" class="tray-close" id="cat-picker-close" aria-label="关闭">×</button>
+            </div>
+            <div class="cat-picker-list" id="cat-picker-list"></div>
           </div>
 
           <div class="interaction-card">

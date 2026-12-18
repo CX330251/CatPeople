@@ -125,8 +125,25 @@
     return id ? decorById(id) : null;
   }
 
+  /**
+   * 当前装备的背景（没有则返回 null）。
+   * 背景不是摆件，app.js 拿它单独渲染成猫卡底下的一张图。
+   */
+  function background(state) {
+    const slot = D.config.BACKGROUND_SLOT || 'bg';
+    return equippedIn(state, slot);
+  }
+
+  /** 背景资源 key：优先用装饰自带的 artKey，缺省等于 decorID */
+  function backgroundKey(state) {
+    const decor = background(state);
+    if (!decor) return D.config.BACKGROUND_DEFAULT || null;
+    return decor.artKey || decor.decorID;
+  }
+
   global.Decor = {
     SLOTS: D.config.DECOR_SLOTS,
+    BACKGROUND_SLOT: D.config.BACKGROUND_SLOT || 'bg',
     decorById: decorById,
     bySlot: bySlot,
     owned: owned,
@@ -136,6 +153,8 @@
     buy: buy,
     equip: equip,
     equippedList: equippedList,
-    equippedIn: equippedIn
+    equippedIn: equippedIn,
+    background: background,
+    backgroundKey: backgroundKey
   };
 })(window);

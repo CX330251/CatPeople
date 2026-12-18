@@ -3,6 +3,7 @@
  * 不依赖浏览器环境（无 DOM），便于单独测试。
  *
  * v3 新增：hearts / pets / wardrobe / decorOwned / decorEquipped / cooldowns / activeCat
+ * v4 新增：decorEquipped 增加 bg 凹槽（猫咪房间背景），旧存档自动补 null
  */
 (function (global) {
   'use strict';
@@ -11,7 +12,14 @@
   const KEY = 'catPeople.save.v1';
   const BOARD_SIZE = D.config.BOARD_COLS * D.config.BOARD_ROWS;
   const COUNTER_KEY = 'catPeople.uid.v1';
-  const VERSION = 3;
+  const VERSION = 4;
+
+  /** 凹槽空值模板：从 config 派生，新增凹槽时这里自动跟上 */
+  function emptySlots() {
+    const out = {};
+    D.config.DECOR_SLOTS.forEach(function (slot) { out[slot] = null; });
+    return out;
+  }
 
   let current = null;
 
@@ -58,7 +66,7 @@
       inventory: {},
       wardrobe: {},
       decorOwned: [],
-      decorEquipped: { floor: null, wall: null, toy: null },
+      decorEquipped: emptySlots(),
       cooldowns: {},
       unlockedCats: D.cats_home.filter(function (cat) {
         return !cat.price;
@@ -222,7 +230,8 @@
   }
 
   function normalizeDecorEquipped(raw) {
-    const out = { floor: null, wall: null, toy: null };
+    // v4：凹槽模板改为从 config 派生，旧存档缺 bg 时自动补 null
+    const out = emptySlots();
     if (!raw || typeof raw !== 'object') return out;
     D.config.DECOR_SLOTS.forEach(function (slot) {
       const id = raw[slot];
@@ -299,7 +308,8 @@
     };
 
     // v2 → v3：老存档的永久品（衣服）混在 inventory 里，迁移到 wardrobe
-    if (VERSION >= 3 && raw.version !== VERSION) {
+    // 只在真正来自 v2 及更早的存档上执行，v3/v4 存档不再重跑
+    if (toInt(raw.version, 0) < 3) {
       D.store_items.forEach(function (item) {
         if (item.consumable) return;
         const legacyCount = toInt(state.inventory[item.itemID], 0);

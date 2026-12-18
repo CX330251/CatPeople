@@ -20,6 +20,7 @@
 
   const RARITY_LABEL = { common: '常见', rare: '稀有', epic: '史诗' };
   const TYPE_LABEL = { food: '食品', medicine: '药品', toy: '玩具', clothes: '衣服' };
+
   const FEATURES = {
     shop: {
       title: '商店',
@@ -51,7 +52,7 @@
   let state = null;
   let toastTimer = 0;
   let mergeLock = false;
-  const feature = { name: null, tab: null, selected: null };
+  const feature = { name: null, tab: null, selected: null, qty: 1 };
   const el = {};
 
   document.addEventListener('DOMContentLoaded', boot);
@@ -65,7 +66,10 @@
 
     cacheElements();
     if (global.Icons) global.Icons.mount(document);
-    if (Art) Art.preload(state.unlockedCats);
+    if (Art) {
+      Art.preload(state.unlockedCats);
+      Art.preloadBackgrounds(['home']);
+    }
     bindEvents();
 
     renderHud();
@@ -113,6 +117,11 @@
     el.trayList = document.getElementById('tray-list');
     el.trayClose = document.getElementById('tray-close');
     el.decorStage = document.getElementById('decor-stage');
+    el.catBg = document.getElementById('cat-bg');
+    el.btnSwitchCat = document.getElementById('btn-switch-cat');
+    el.catPicker = document.getElementById('cat-picker');
+    el.catPickerList = document.getElementById('cat-picker-list');
+    el.catPickerClose = document.getElementById('cat-picker-close');
   }
 
   function bindEvents() {
@@ -125,11 +134,15 @@
     el.featureTabs.addEventListener('click', onFeatureTabsClick);
     el.featureBody.addEventListener('click', onFeatureBodyClick);
     el.featureConfirm.addEventListener('click', onFeatureConfirmClick);
+    el.featureConfirm.addEventListener('change', onQtyInput);
     el.modalContent.addEventListener('change', onModalChange);
     el.modalContent.addEventListener('click', onModalClick);
     el.interactionActions.addEventListener('click', onInteractionClick);
     el.trayList.addEventListener('click', onTrayClick);
     el.trayClose.addEventListener('click', closeTray);
+    if (el.btnSwitchCat) el.btnSwitchCat.addEventListener('click', toggleCatPicker);
+    if (el.catPickerClose) el.catPickerClose.addEventListener('click', closeCatPicker);
+    if (el.catPickerList) el.catPickerList.addEventListener('click', onCatPickerClick);
   }
 
   /* ------------------------------ 页面切换 ------------------------------ */
@@ -145,20 +158,25 @@
     feature.name = null;
     feature.tab = null;
     feature.selected = null;
+    feature.qty = 1;
     el.featureConfirm.classList.add('hidden');
     el.featureConfirm.innerHTML = '';
+    closeCatPicker();
     showScreen('home');
     renderHud();
     renderCatHome();
   }
 
-  function openFeature(name) {
+  function openFeature(name, tabKey) {
     const def = FEATURES[name];
     if (!def) return;
     state.selectedIndex = null;
+    closeCatPicker();
     feature.name = name;
-    feature.tab = def.tabs[0].key;
+    const hasTab = tabKey && def.tabs.some(function (t) { return t.key === tabKey; });
+    feature.tab = hasTab ? tabKey : def.tabs[0].key;
     feature.selected = null;
+    feature.qty = 1;
     showScreen('feature');
     renderHud();
     renderFeature();
@@ -256,6 +274,17 @@
 
   /* ------------------------------ 棋盘 ------------------------------ */
 
+  /**
+   * 棋子配色：按棋子 uid 派生，而不是按词条。
+   * 同一词条的中英文棋子是不同的 uid，因此不会同色，玩家无法靠颜色配对。
+   * uid 会写进存档，所以刷新页面、重绘、读档都不会跳色。
+   */
+  function tilePalette(piece, fallbackSeed) {
+    const palette = Math.max(1, Number(CFG.TILE_PALETTE) || 8);
+    const uid = piece && piece.uid ? piece.uid : 'i' + fallbackSeed;
+    return 'p' + Board.paletteIndex(uid, palette);
+  }
+
   function renderBoard(spawnIndex) {
     const frag = document.createDocumentFragment();
 
@@ -276,11 +305,15 @@
       tile.dataset.index = String(i);
 
       const word = Board.wordById(state, piece.wordId);
-      const wordIndex = Math.max(0, state.wordlist.findIndex(function (w) { return w.id === piece.wordId; }));
       const text = piece.lang === 'zh' ? (word ? word.zh : '?') : (word ? word.en : '?');
 
-      tile.classList.add('filled', 'w' + (wordIndex % 5), piece.lang);
+      tile.classList.add('filled', tilePalette(piece, i), piece.lang);
       tile.textContent = text;
+      // 语言小圆点：中文暖橙 / 英文蓝灰，只提示语言，不提示配对
+      const dot = document.createElement('span');
+      dot.className = 'tile-lang-dot';
+      dot.setAttribute('aria-hidden', 'true');
+      tile.appendChild(dot);
       if (piece.lang === 'en' && text.length > 6) tile.classList.add('long');
       if (piece.lang === 'zh' && text.length > 3) tile.classList.add('long');
       tile.setAttribute('aria-label',
@@ -430,18 +463,21 @@
 
   /* ------------------------------ 交互区 / 养成 ------------------------------ */
 
-  const RARITY_TEXT = { common: '常见', rare: '稀有', epic: '史诗' };
+  const RARITY_TEXT = RARITY_LABEL;
   let trayAction = null;
+  let healConfirmItems = null;
 
   function activeCat() {
     const id = state.activeCat;
     return Pet.catById(id) || null;
   }
 
-  /** 主页：立绘、名字、状态气泡、装饰 */
+  /** 主页：立绘、名字、状态气泡、背景、装饰 */
   function renderCatHome() {
     const cat = activeCat();
     if (!cat || !el.catFigure) return;
+
+    renderCatBackground();
 
     const expr = Pet.expression(state);
     el.catFigure.innerHTML = Art
@@ -451,15 +487,134 @@
     const pet = Pet.petOf(state, cat.catID);
     const level = Pet.bondLevel(pet);
     el.catName.textContent = cat.name;
-    el.catSub.textContent = (RARITY_TEXT[cat.type] || '常见') + ' · Lv.' + level +
+    el.catSub.textContent = (RARITY_LABEL[cat.type] || '常见') + ' · Lv.' + level +
       ' 亲密度 ' + pet.bond;
 
     const bubble = document.querySelector('.cat-bubble');
     if (bubble) bubble.textContent = Pet.statusText(state);
 
+    updateCatSwitchUI();
     updateCatStatsUI();
     updateInteractionUI();
     renderDecorStage();
+  }
+
+  /**
+   * 猫咪房间背景：铺在猫卡最底层。
+   * 有背景图就用 <img>；文件加载失败（onerror 打了 fallbackDone）或 manifest 没记录时，
+   * 回落到 .cat-card 自带的 CSS 渐变，视觉不炸。
+   */
+  function renderCatBackground() {
+    if (!el.catBg || !Art) return;
+
+    const key = Decor.backgroundKey(state);
+    const html = key ? Art.bgHTML(key, { cls: 'cat-bg-img' }) : '';
+
+    el.catBg.innerHTML = html;
+    el.catBg.classList.toggle('has-art', !!html);
+
+    // 背景自带的蒙层强度交给 CSS 变量，方便按主题调
+    if (key) {
+      const overlay = Art.bgOverlay(key);
+      el.catBg.style.setProperty('--bg-overlay', String(overlay));
+    }
+
+    const img = el.catBg.querySelector('.cat-bg-img');
+    if (img) {
+      img.addEventListener('error', function () {
+        el.catBg.innerHTML = '';
+        el.catBg.classList.remove('has-art');
+      }, { once: true });
+    }
+  }
+
+  /** 切换猫入口：只有 1 只猫时藏起来，避免空点 */
+  function updateCatSwitchUI() {
+    if (!el.btnSwitchCat) return;
+    const count = Cattery.unlockedCount(state);
+    el.btnSwitchCat.classList.toggle('hidden', count <= 1);
+  }
+
+  /** 切猫抽屉：列出已领养的猫 + 各自的饱食/心情/生病状态 */
+  function renderCatPicker() {
+    if (!el.catPickerList) return;
+    const now = Date.now();
+    const cats = Cattery.unlockedCats(state);
+
+    el.catPickerList.innerHTML = cats.map(function (cat) {
+      const pet = Pet.petOf(state, cat.catID);
+      const active = cat.catID === state.activeCat;
+      const sick = Pet.isSick(pet, now);
+      const satiety = Math.round(pet.satiety);
+      const mood = Math.round(pet.mood);
+      const satPct = Math.max(0, Math.min(100, (satiety / Pet.maxOf(state, 'satiety')) * 100));
+      const moodPct = Math.max(0, Math.min(100, (mood / Pet.maxOf(state, 'mood')) * 100));
+      const icon = Art && Art.catIconKey(cat.catID)
+        ? iconSvg(Art.catIconKey(cat.catID))
+        : iconSvg(cat.icon);
+
+      return '<button type="button" class="cat-pick-row' + (active ? ' active' : '') +
+        '" data-cat-pick="' + escapeHtml(cat.catID) + '">' +
+        '<span class="cat-pick-art">' + icon + (sick ? '<i class="cat-pick-sick">!</i>' : '') + '</span>' +
+        '<span class="cat-pick-main">' +
+          '<span class="cat-pick-name">' + escapeHtml(cat.name) +
+            (active ? '<em>使用中</em>' : '') + '</span>' +
+          '<span class="cat-pick-bars">' +
+            '<span class="mini-bar sat"><i style="width:' + satPct.toFixed(0) + '%"></i></span>' +
+            '<span class="mini-bar mood"><i style="width:' + moodPct.toFixed(0) + '%"></i></span>' +
+          '</span>' +
+        '</span>' +
+        '<span class="cat-pick-nums">' + satiety + ' / ' + mood +
+          (sick ? '<em class="sick">生病</em>' : '') +
+        '</span>' +
+      '</button>';
+    }).join('');
+  }
+
+  function toggleCatPicker() {
+    if (!el.catPicker) return;
+    const willOpen = el.catPicker.classList.contains('hidden');
+    if (willOpen) {
+      closeTray();
+      renderCatPicker();
+    }
+    el.catPicker.classList.toggle('hidden', !willOpen);
+    if (el.btnSwitchCat) el.btnSwitchCat.setAttribute('aria-expanded', willOpen ? 'true' : 'false');
+  }
+
+  function closeCatPicker() {
+    if (!el.catPicker) return;
+    el.catPicker.classList.add('hidden');
+    if (el.btnSwitchCat) el.btnSwitchCat.setAttribute('aria-expanded', 'false');
+  }
+
+  function onCatPickerClick(event) {
+    const row = event.target.closest('[data-cat-pick]');
+    if (!row) return;
+    switchCat(row.dataset.catPick);
+  }
+
+  /**
+   * 切换当前猫咪。
+   * 冷却（state.cooldowns）是全局的，换猫不会重置，避免靠换猫反复刷爱心。
+   */
+  function switchCat(catID) {
+    if (!catID || catID === state.activeCat) {
+      closeCatPicker();
+      return;
+    }
+    if (!Cattery.isUnlocked(state, catID)) {
+      toast('这只猫猫还没入住，去猫舍看看吧');
+      return;
+    }
+
+    state.activeCat = catID;
+    Pet.sync(state);
+    S.save();
+
+    closeCatPicker();
+    renderCatHome();
+    toast('切换到「' + Pet.nameOf(catID) + '」');
   }
 
   function renderDecorStage() {
@@ -514,25 +669,26 @@
     }
   }
 
-  /** 动作按钮：四个固定位 + 冷却/缺物品状态 */
+  /** 动作按钮：五个固定位 + 冷却/缺物品状态 */
   function updateInteractionUI() {
     if (!el.interactionActions) return;
     const now = Date.now();
+    const pet = Pet.petOf(state, state.activeCat);
+    const sick = Pet.isSick(pet, now);
+
     const defs = [
       { id: 'pet', label: '摸摸', emoji: '🤚', type: 'free' },
       { id: 'brush', label: '梳毛', emoji: '🪮', type: 'free' },
       { id: 'feed', label: '喂食', emoji: '🥣', type: 'food' },
-      { id: 'play', label: '玩耍', emoji: '🧶', type: 'toy' }
+      { id: 'play', label: '玩耍', emoji: '🧶', type: 'toy' },
+      { id: 'heal', label: '用药', emoji: '💊', type: 'medicine' }
     ];
-
-    // 生病时把「治疗」顶上来换掉梳毛
-    const sick = Pet.isSick(Pet.petOf(state, state.activeCat), now);
-    if (sick) defs[1] = { id: 'heal', label: '治疗', emoji: '💊', type: 'medicine' };
 
     el.interactionActions.innerHTML = defs.map(function (def) {
       const action = Pet.actionById(def.id);
       let disabled = false;
       let sub = '';
+      let urgent = false;
 
       if (def.type === 'free') {
         const left = Pet.cooldownLeft(state, def.id, now);
@@ -549,14 +705,17 @@
         }, 0);
         if (!total) {
           disabled = true;
-          sub = '缺物品';
+          sub = def.id === 'heal' ? '去买药' : '缺物品';
         } else {
           sub = '×' + total;
         }
+        // 生病时用药按钮高亮，提示这才是当前该点的键
+        urgent = def.id === 'heal' && sick && total > 0;
       }
 
-      return '<button type="button" class="act-btn' + (disabled ? ' dis' : '') + '"' +
-        ' data-act="' + def.id + '"' + (disabled ? ' disabled' : '') + '>' +
+      return '<button type="button" class="act-btn' + (disabled ? ' dis' : '') +
+        (urgent ? ' urgent' : '') + '"' +
+        ' data-act="' + def.id + '"' + (disabled ? ' aria-disabled="true"' : '') + '>' +
         '<span class="act-emoji">' + def.emoji + '</span>' +
         '<span class="act-label">' + def.label + '</span>' +
         '<span class="act-sub">' + sub + '</span>' +
@@ -566,10 +725,17 @@
 
   function onInteractionClick(event) {
     const button = event.target.closest('[data-act]');
-    if (!button || button.disabled) return;
+    if (!button) return;
     const actionId = button.dataset.act;
     const action = Pet.actionById(actionId);
     if (!action) return;
+
+    // 缺物品的按钮不再是 disabled，而是可点：用药缺货就带去商店
+    if (button.classList.contains('dis')) {
+      if (actionId === 'heal') openFeature('shop', 'medicine');
+      else toast('背包里没有可用的' + action.label + '物品，去商店补给吧');
+      return;
+    }
 
     if (action.kind === 'free') {
       runAction(actionId, null);
@@ -579,7 +745,13 @@
     // 物品动作：只有一种可选时直接执行，否则展开背包
     const items = Pet.usableItems(state, actionId);
     if (!items.length) {
-      toast('背包里没有可用的' + action.label + '物品，去商店补给吧');
+      if (actionId === 'heal') openFeature('shop', 'medicine');
+      else toast('背包里没有可用的' + action.label + '物品，去商店补给吧');
+      return;
+    }
+
+    if (actionId === 'heal') {
+      confirmHeal(items);
       return;
     }
     if (items.length === 1) {
@@ -587,6 +759,44 @@
       return;
     }
     openTray(actionId, items);
+  }
+
+  /**
+   * 用药前的二次确认：只有「没生病且健康已满」时才拦一道，
+   * 避免手滑花掉 50 金币的药。真生病或健康没满就照常直接喂。
+   */
+  function confirmHeal(items) {
+    const pet = Pet.petOf(state, state.activeCat);
+    const now = Date.now();
+    if (!pet) return;
+
+    const healthy = !Pet.isSick(pet, now) && pet.health >= Pet.maxOf(state, 'health');
+    if (!healthy) {
+      if (items.length > 1) openTray('heal', items);
+      else runAction('heal', items[0].itemID);
+      return;
+    }
+
+    const name = Pet.nameOf(state.activeCat);
+    openModal(
+      featureHead('medicine', '猫猫很健康',
+        name + ' 现在没生病，健康也是满的') +
+      '<p class="muted">用药会消耗一份药品，健康已经满了不会再增加。确定要用吗？</p>' +
+      '<div class="modal-actions">' +
+        '<button class="btn ghost" data-close>先不用</button>' +
+        '<button class="btn primary" id="btn-heal-confirm">还是用药</button>' +
+      '</div>'
+    );
+    healConfirmItems = items;
+  }
+
+  function onHealConfirm() {
+    const items = healConfirmItems || [];
+    healConfirmItems = null;
+    closeModal();
+    if (!items.length) return;
+    if (items.length > 1) openTray('heal', items);
+    else runAction('heal', items[0].itemID);
   }
 
   function openTray(actionId, items) {
@@ -765,7 +975,7 @@
     return featureRows(cards, '猫舍暂时没有猫咪。');
   }
 
-  const SLOT_LABEL = { floor: '地板 · 家具', wall: '墙面 · 挂饰', toy: '玩具' };
+  const SLOT_LABEL = { bg: '房间背景', floor: '地板 · 家具', wall: '墙面 · 挂饰', toy: '玩具' };
 
   /** 猫舍「小猫装饰」：购买装饰，爱心计价，同凹槽只能装 1 件 */
   function decorBodyHtml() {
@@ -802,8 +1012,10 @@
         const equipped = Decor.isEquipped(state, decor.decorID);
         const selected = feature.selected === decor.decorID;
         const affordable = (state.hearts || 0) >= decor.price;
+        const isBg = decor.slot === Decor.BACKGROUND_SLOT;
 
         return '<button type="button" class="product-card decor-card' +
+          (isBg ? ' is-bg' : '') +
           (selected ? ' selected' : '') + (equipped ? ' equipped' : '') +
           '" data-pick="' + escapeHtml(decor.decorID) + '">' +
           '<span class="product-art decor-art">' + decorIcon(decor.decorID) + '</span>' +
@@ -822,6 +1034,13 @@
   }
 
   function decorIcon(decorID) {
+    const decor = Decor.decorById(decorID);
+    // 背景是竖版大图，缩略图用横幅裁切，和 34×34 的摆件图标区分开
+    if (decor && decor.slot === Decor.BACKGROUND_SLOT && Art) {
+      const key = decor.artKey || decor.decorID;
+      const html = Art.bgHTML(key, { cls: 'decor-bg-preview' });
+      if (html) return html;
+    }
     return Art ? Art.decorHTML(decorID, 'decor-thumb-svg') : '';
   }
 
@@ -886,10 +1105,8 @@
     if (feature.name === 'shop' && feature.selected) {
       const item = Shop.itemById(feature.selected);
       if (item && Shop.stock(state, item.itemID) > 0) {
-        selected = item;
-        action = 'buy';
-        label = '确认购买';
-        meta = item.price + ' 金币';
+        renderShopConfirm(item);
+        return;
       }
     } else if (feature.name === 'cattery' && feature.tab === 'cats' && feature.selected) {
       const cat = Cattery.catById(feature.selected);
@@ -920,12 +1137,12 @@
     }
 
     if (!selected) {
-      el.featureConfirm.classList.add('hidden');
-      el.featureConfirm.innerHTML = '';
+      hideConfirm();
       return;
     }
 
     el.featureConfirm.classList.remove('hidden');
+    el.featureConfirm.classList.remove('qty-mode');
     el.featureConfirm.innerHTML =
       '<div class="confirm-info">' +
         '<strong>' + escapeHtml(selected.name) + '</strong>' +
@@ -935,11 +1152,63 @@
         escapeHtml(label) + '</button>';
   }
 
+  function hideConfirm() {
+    el.featureConfirm.classList.add('hidden');
+    el.featureConfirm.classList.remove('qty-mode');
+    el.featureConfirm.innerHTML = '';
+  }
+
+  /**
+   * 商店确认条：数量步进器 + 合计金额。
+   * 数量只在内存里（feature.qty），换商品 / 换 tab 时回到 1。
+   * 金币不足或超库存时按钮置灰并改文案，不做部分购买。
+   */
+  function renderShopConfirm(item) {
+    const max = Shop.maxBuyable(state, item.itemID);
+    const qty = Math.max(1, Math.min(max > 0 ? max : 1, feature.qty));
+    feature.qty = qty;
+
+    const price = Math.max(0, Number(item.price) || 0);
+    const total = price * qty;
+    const block = max > 0 ? null : Shop.blockReason(state, item.itemID);
+
+    let btnLabel = '确认购买';
+    if (block === 'coins') btnLabel = '金币不足';
+    else if (block === 'soldout') btnLabel = '已售罄';
+    else if (block === 'full') btnLabel = '背包已满';
+
+    const disabled = block !== null;
+    const atMax = max > 0 && qty >= max;
+
+    el.featureConfirm.classList.remove('hidden');
+    el.featureConfirm.classList.add('qty-mode');
+    el.featureConfirm.innerHTML =
+      '<div class="confirm-info">' +
+        '<strong>' + escapeHtml(item.name) + '</strong>' +
+        '<span>' + price + ' 金币/个 · 合计 <b>' + total + '</b> 金币' +
+          (max > 0 && max < (CFG.SHOP_MAX_QTY || 99) ? ' · 最多 ' + max + ' 个' : '') +
+        '</span>' +
+      '</div>' +
+      '<div class="qty-stepper">' +
+        '<button type="button" class="qty-btn" data-qty="dec"' +
+          (qty <= 1 ? ' disabled' : '') + ' aria-label="减少">−</button>' +
+        '<input class="qty-input" id="qty-input" type="number" inputmode="numeric"' +
+          ' min="1" max="' + Math.max(1, max) + '" value="' + qty + '" aria-label="购买数量">' +
+        '<button type="button" class="qty-btn" data-qty="inc"' +
+          (atMax || max <= 0 ? ' disabled' : '') + ' aria-label="增加">+</button>' +
+        '<button type="button" class="qty-max" data-qty="max"' +
+          (max <= qty || max <= 0 ? ' disabled' : '') + '>最大</button>' +
+      '</div>' +
+      '<button type="button" class="confirm-btn" data-confirm="buy"' +
+        (disabled ? ' disabled' : '') + '>' + escapeHtml(btnLabel) + '</button>';
+  }
+
   function onFeatureTabsClick(event) {
     const tab = event.target.closest('[data-feature-tab]');
     if (!tab) return;
     feature.tab = tab.dataset.featureTab;
     feature.selected = null;
+    feature.qty = 1;
     renderFeature();
   }
 
@@ -960,13 +1229,20 @@
     const card = event.target.closest('[data-pick]');
     if (!card || card.disabled) return;
     const id = card.dataset.pick;
-    feature.selected = feature.selected === id ? null : id;
+    const next = feature.selected === id ? null : id;
+    if (next !== feature.selected) feature.qty = 1;
+    feature.selected = next;
     renderFeature();
   }
 
   function onFeatureConfirmClick(event) {
+    const qtyBtn = event.target.closest('[data-qty]');
+    if (qtyBtn && !qtyBtn.disabled) {
+      stepQty(qtyBtn.dataset.qty);
+      return;
+    }
     const button = event.target.closest('[data-confirm]');
-    if (!button) return;
+    if (!button || button.disabled) return;
     const kind = button.dataset.confirm;
     if (kind === 'buy') confirmBuy();
     else if (kind === 'adopt') confirmAdopt();
@@ -975,19 +1251,57 @@
     else if (kind === 'unequipdecor') confirmUnequipDecor();
   }
 
+  /**
+   * 数量调整：dec / inc / max 三种意图，clamp 到 1…maxBuyable。
+   * 只重绘确认条，不动商品列表，避免滚动位置跳动和整页闪。
+   */
+  function stepQty(mode) {
+    if (!feature.selected) return;
+    const max = Shop.maxBuyable(state, feature.selected);
+    if (max <= 0) {
+      renderFeatureConfirm();
+      return;
+    }
+
+    if (mode === 'max') feature.qty = max;
+    else if (mode === 'inc') feature.qty = Math.min(max, feature.qty + 1);
+    else feature.qty = Math.max(1, feature.qty - 1);
+
+    renderShopConfirm(Shop.itemById(feature.selected));
+  }
+
+  /** 输入框手输数量：blur / 回车时纠正到合法区间 */
+  function onQtyInput(event) {
+    const input = event.target.closest('#qty-input');
+    if (!input || !feature.selected) return;
+    const max = Shop.maxBuyable(state, feature.selected);
+    const raw = Math.floor(Number(input.value));
+    const qty = Number.isFinite(raw) && raw >= 1 ? Math.min(Math.max(1, max), raw) : 1;
+    feature.qty = Math.max(1, qty);
+    renderShopConfirm(Shop.itemById(feature.selected));
+  }
+
   function confirmBuy() {
-    const result = Shop.buy(state, feature.selected);
+    const itemID = feature.selected;
+    const result = Shop.buy(state, itemID, feature.qty);
+
     if (!result.ok) {
       if (result.reason === 'coins') toast('金币不够，先完成几个订单吧');
       else if (result.reason === 'soldout') toast('这件商品已经售罄了');
+      else if (result.reason === 'full') toast('背包里这种物品已经满了');
+      else if (result.reason === 'partial') toast('这一单最多只能买 ' + result.max + ' 个');
       else toast('商品不存在');
       return;
     }
 
-    feature.selected = null;
+    // 买完保持数量不超新的可买上限：连买时不用每次都重调
+    const max = Shop.maxBuyable(state, itemID);
+    feature.qty = Math.max(1, Math.min(max > 0 ? max : 1, feature.qty));
+
     S.save();
     renderHud();
-    toast('已购买「' + result.item.name + '」' + (result.consumable ? '，可在交互区使用' : '，已放入衣橱'));
+    toast('已购买「' + result.item.name + '」×' + result.qty + '，共 ' + result.total + ' 金币' +
+      (result.consumable ? '，可在交互区使用' : '，已放入衣橱'));
     renderFeature();
   }
 
@@ -1017,12 +1331,13 @@
     }
 
     // 买完立刻装上，减少一次点击；同凹槽自动替换
-    Decor.equip(state, feature.selected);
+    const equipped = Decor.equip(state, feature.selected);
     feature.selected = null;
     S.save();
     renderHud();
     renderCatHome();
-    toast('「' + result.decor.name + '」已购买并装备');
+    toast('「' + result.decor.name + '」已购买并装备' +
+      (result.decor.slot === Decor.BACKGROUND_SLOT ? '，猫卡背景已更新' : ''));
     renderFeature();
   }
 
@@ -1120,6 +1435,10 @@
   function onModalClick(event) {
     if (event.target.closest('#btn-restore-words')) {
       restoreDefaultWords();
+      return;
+    }
+    if (event.target.closest('#btn-heal-confirm')) {
+      onHealConfirm();
     }
   }
 
