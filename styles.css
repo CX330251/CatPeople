@@ -1097,17 +1097,53 @@ img.cat-art-svg {
 .guide-plus { color: #B99C7F; font-weight: 700; }
 .guide-text { margin-left: 2px; }
 
+/*
+ * 棋盘 7 列 × 9 行（竖版），格子必须是正方形，且在手机屏幕上「摆得下即可」。
+ * 做法：格子边长同时受可用宽度与可用高度约束，取两者较小值：
+ *   - 宽度约束：容器宽 / 7 列（减去 gap）
+ *   - 高度约束：可用高 / 9 行（减去 gap）
+ * 用 CSS 变量把算好的边长写进 --tile-size，网格列宽固定成该值，
+ * 格子 aspect-ratio:1/1，于是永远正方形，不会因为一方空间富余被拉成矩形。
+ */
+.board-grid-wrap {
+  position: relative;
+  z-index: 1;
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  --board-gap: 3px;
+}
+
+/* 极端矮屏（横屏/小窗）：格子锁到可读下限，棋盘改为可滚动 */
+.board-grid-wrap.scroll {
+  overflow-y: auto;
+  overflow-x: hidden;
+  align-items: flex-start;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;
+}
+
 .board-grid {
   position: relative;
   z-index: 1;
-  width: 100%;
   display: grid;
-  grid-template-columns: repeat(9, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(7, var(--tile-size, 1fr));
+  grid-template-rows: repeat(9, var(--tile-size, 1fr));
+  gap: var(--board-gap);
+  /* 宽度不撑满：让 columns 决定实际宽度，7 列乘积自然不超过容器 */
+  width: auto;
+  max-width: 100%;
+  max-height: 100%;
 }
 
 .tile {
   position: relative;
+  /* 用固定边长而不是 aspect-ratio 撑高，避免行高被内容顶开 */
+  width: var(--tile-size, 1fr);
+  height: var(--tile-size, 1fr);
   aspect-ratio: 1 / 1;
   border-radius: 9px;
   border: 1px solid transparent;
@@ -1117,7 +1153,7 @@ img.cat-art-svg {
   padding: 0;
   font-family: inherit;
   font-size: 11px;
-  font-size: clamp(9px, 2.55cqw, 12px);
+  font-size: clamp(8px, calc(var(--tile-size, 30px) * 0.34), 13px);
   font-weight: 700;
   line-height: 1;
   cursor: pointer;
@@ -1128,14 +1164,14 @@ img.cat-art-svg {
 
 .tile.en {
   font-size: 10px;
-  font-size: clamp(8px, 2.3cqw, 11px);
+  font-size: clamp(7px, calc(var(--tile-size, 30px) * 0.3), 12px);
   font-weight: 600;
   letter-spacing: -0.2px;
 }
 
 .tile.en.long {
   padding: 1px 0;
-  font-size: 8px;
+  font-size: clamp(6px, calc(var(--tile-size, 30px) * 0.24), 10px);
   line-height: 1.03;
   letter-spacing: 0;
   word-break: break-all;
@@ -1144,7 +1180,7 @@ img.cat-art-svg {
 
 .tile.zh.long {
   padding: 1px 0;
-  font-size: 9px;
+  font-size: clamp(7px, calc(var(--tile-size, 30px) * 0.27), 11px);
   line-height: 1.06;
   letter-spacing: -0.6px;
   word-break: break-all;

@@ -51,6 +51,7 @@
 
   let state = null;
   let toastTimer = 0;
+  let resizeTimer = 0;
   let mergeLock = false;
   const feature = { name: null, tab: null, selected: null, qty: 1 };
   const el = {};
@@ -100,6 +101,7 @@
     el.boardMeta = document.getElementById('board-meta');
     el.orders = document.getElementById('orders');
     el.grid = document.getElementById('board-grid');
+    el.gridWrap = document.getElementById('board-grid-wrap');
     el.btnSpawn = document.getElementById('btn-spawn');
     el.btnBack = document.getElementById('btn-back');
     el.modal = document.getElementById('modal');
@@ -143,6 +145,60 @@
     if (el.btnSwitchCat) el.btnSwitchCat.addEventListener('click', toggleCatPicker);
     if (el.catPickerClose) el.catPickerClose.addEventListener('click', closeCatPicker);
     if (el.catPickerList) el.catPickerList.addEventListener('click', onCatPickerClick);
+    window.addEventListener('resize', onResize);
+    window.addEventListener('orientationchange', onResize);
+  }
+
+  /** 尺寸变化时重算棋盘格子边长（含键盘弹出、横竖屏切换） */
+  function onResize() {
+    if (!el.gridWrap) return;
+    window.clearTimeout(resizeTimer);
+    resizeTimer = window.setTimeout(function () {
+      fitBoardTiles();
+    }, 120);
+  }
+
+  /**
+   * 计算棋盘格子边长，写入容器上的 --tile-size。
+   *
+   * 格子必须正方形，且「摆得下即可」：同时受可用宽度和可用高度约束，取较小值。
+   *   widthLimit  = (容器宽 - 列间隙) / 列数
+   *   heightLimit = (容器高 - 行间隙) / 行数
+   *   边长 = min(widthLimit, heightLimit)
+   *
+   * 正常竖屏手机（可用高度 ≥ 250px）算出来约 25–40px，7×9 整块正好铺满。
+   * 只有极端矮屏（横屏 360px 高、或可用高不足 250px）会把格子压到看不清，
+   * 这时保一个 24px 的可读下限，并给容器加 scroll 让棋盘可滚动查看：
+   * 宁可滑动，也不要把字缩成 6px 的噪点。
+   */
+  function fitBoardTiles() {
+    if (!el.grid || !el.gridWrap) return;
+
+    const wrapRect = el.gridWrap.getBoundingClientRect();
+    if (!wrapRect.width || !wrapRect.height) return;
+
+    const gap = parseFloat(getComputedStyle(el.gridWrap).getPropertyValue('--board-gap')) || 3;
+    const cols = Board.COLS;
+    const rows = Board.ROWS;
+
+    const widthLimit = (wrapRect.width - gap * (cols - 1)) / cols;
+    const heightLimit = (wrapRect.height - gap * (rows - 1)) / rows;
+    const fit = Math.floor(Math.min(widthLimit, heightLimit));
+
+    const MIN_READABLE = 24;
+    let size = fit;
+    let scrollable = false;
+    if (fit < MIN_READABLE && widthLimit >= MIN_READABLE) {
+      // 高度是短板且已压到不可读：锁到可读下限，交给滚动
+      size = MIN_READABLE;
+      scrollable = true;
+    } else if (fit < MIN_READABLE) {
+      // 宽度也不够（极窄屏）：按宽度铺满，不溢出
+      size = Math.max(6, Math.floor(widthLimit));
+    }
+
+    el.gridWrap.style.setProperty('--tile-size', size + 'px');
+    el.gridWrap.classList.toggle('scroll', scrollable);
   }
 
   /* ------------------------------ 页面切换 ------------------------------ */
@@ -188,6 +244,8 @@
     renderHud();
     updateStaminaUI();
     renderOrders();
+    // 先按当前可用空间定好格子边长，再渲染棋子，避免首帧尺寸跳变
+    fitBoardTiles();
     renderBoard();
     updateBoardMeta();
   }

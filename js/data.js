@@ -15,8 +15,9 @@
       STAMINA_MAX: 100,
       STAMINA_REGEN_MS: 60 * 1000,
 
-      BOARD_COLS: 9,
-      BOARD_ROWS: 7,
+      // 棋盘 7 列 × 9 行（竖版），格子保持正方形
+      BOARD_COLS: 7,
+      BOARD_ROWS: 9,
       EMPTY_THRESHOLD: 14,
       TILT_EXISTING_FACTOR: 3,
       TILT_NEW_FACTOR: 0.35,
